@@ -159,7 +159,7 @@ aside{background:var(--panel);border-left:1px solid var(--line);display:flex;fle
 #printArea{display:none}
 [hidden]{display:none!important}
 body:not(.r-admin) [data-acl~=admin]{display:none!important}
-#who:empty{display:none}
+#who{display:none!important}
 .lock{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:light-dark(#e8ecef,#2a3036);color:var(--mute)}
 .lock.on{background:light-dark(#fde8e6,#45201d);color:var(--danger)}
 .kc td.in{color:light-dark(#1d7a3a,#6fd08f)}.kc td.out{color:var(--danger)}
@@ -211,7 +211,7 @@ body:not(.r-admin) [data-acl~=admin]{display:none!important}
       </div></div>
   </nav>
   <span class="pill" id="who"></span>
-  <select id="roleSel" class="pill" hidden title="Coba sebagai role lain (mode lokal)" style="border:1px solid var(--line);height:32px"><option value="admin">Lihat sebagai: Administrator</option><option value="input">Lihat sebagai: Input (tanpa hapus)</option></select>
+  <select id="roleSel" class="pill" hidden title="Coba sebagai role lain (mode lokal)" style="border:1px solid var(--line);height:32px"><option value="admin">Lihat sebagai: Master</option><option value="input">Lihat sebagai: Input (tanpa hapus)</option></select>
   <span class="pill" id="status">Menghubungkan…</span>
   <button class="btn sm" id="logout" style="display:none">Keluar</button>
 </header>
@@ -378,7 +378,8 @@ function setStatus(t,ok){const s=$('#status');s.textContent=t;s.classList.toggle
 const uid=()=>'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 /* ---- role, periode, log lokal ---- */
 let ROLE='admin',ME=null,periods=[],SETTINGS={};
-const ROLE_NAME={admin:'Administrator',input:'Input'};
+const ROLE_NAME={admin:'Master',input:'Input'};
+const dispName=()=>{if(!ME)return '';if(ME.nama)return ME.nama;const u=String(ME.email||'').split('@')[0].split('.').pop();return u?u.charAt(0).toUpperCase()+u.slice(1):''};
 const ACL={log:'admin'};
 const allowed=r=>!ACL[r]||ACL[r].split(' ').includes(ROLE);
 const isAdmin=()=>ROLE==='admin';
@@ -840,7 +841,7 @@ $('#nav').addEventListener('click',e=>{
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.dd'))closeMenus()});
 function go(){
-  const h=location.hash.slice(1);if(ROUTES.includes(h)&&!allowed(h)){toast('Menu ini khusus Administrator.');location.hash='peta';return}route=ROUTES.includes(h)?h:'peta';
+  const h=location.hash.slice(1);if(ROUTES.includes(h)&&!allowed(h)){toast('Menu ini khusus role Master.');location.hash='peta';return}route=ROUTES.includes(h)?h:'peta';
   $('#vPeta').hidden=route!=='peta';$('#vPage').hidden=route==='peta';
   document.querySelectorAll('#nav [data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go===route));
   document.querySelectorAll('[data-dd]').forEach(b=>{const m=$('#dd-'+b.dataset.dd);b.classList.toggle('on',!!m.querySelector(`a[href="#${route}"]`))});
@@ -972,7 +973,7 @@ function trxPage(J){
     tl.addEventListener('change',e=>{const tr=e.target.closest('tr');if(!tr)return;const i=+tr.dataset.i;if(e.target.dataset.f==='kode'){e.target.value=st.lines[i].kode;this.fill(i)}});
     tl.addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;st.lines.splice(+b.closest('tr').dataset.i,1);if(!st.lines.length)st.lines.push(newLine());this.draw()});
     ['hD1','hD2','hQ'].forEach(id=>$('#'+id).addEventListener('input',()=>this.refresh()));
-    $('#hB').addEventListener('click',async e=>{const pb=e.target.closest('[data-print]');if(pb){printBBK(pb.dataset.print);return}const b=e.target.closest('[data-del]');if(!b||!isAdmin())return;const t=trx.find(x=>x.id===b.dataset.del);if(!t)return;
+    $('#hB').addEventListener('click',async e=>{const pb=e.target.closest('[data-print]');if(pb){printBBK(pb.dataset.print);return}const b=e.target.closest('[data-del]');if(!b)return;const t=trx.find(x=>x.id===b.dataset.del);if(!t)return;
       const same=trx.filter(x=>x.no_bukti===t.no_bukti&&x.jenis===J);
       if(await ask('Hapus transaksi',`Hapus ${t.kode} (${fmtQty(t.qty)}) dari ${t.no_bukti}?${same.length>1?' Bukti ini punya '+same.length+' baris; hanya baris ini yang dihapus.':''}`,'Hapus'))try{await dbDelete('transaksi',[t.id]);toast('Dihapus')}catch(err){}});
     this.draw();this.refresh();
@@ -1091,7 +1092,7 @@ function trxPage(J){
     const r=trx.filter(t=>t.jenis===J&&t.tanggal>=d1&&t.tanggal<=d2&&(!q||[t.kode,t.nama,t.supplier,t.kepada,t.no_bukti,t.keterangan,t.jurnal].some(v=>String(v||'').toLowerCase().includes(q))))
       .sort((a,b)=>a.tanggal<b.tanggal?1:a.tanggal>b.tanggal?-1:String(b.no_bukti).localeCompare(String(a.no_bukti)));
     let tq=0,tv=0;
-    $('#hB').innerHTML=r.slice(0,500).map(t=>{const tot=num(t.total)||num(t.qty)*num(t.price);tq+=0;return `<tr><td>${fdate(t.tanggal)}</td><td>${esc(t.no_bukti)}</td><td>${esc(IN?t.supplier:t.kepada)}</td><td><b>${esc(t.kode)}</b></td><td>${esc(t.nama)}</td><td class="n">${fmtQty(t.qty)}</td><td class="n">${fmt(t.price)}</td><td class="n">${fmt(tot)}</td><td>${katTag(normKat(t.kategori))}</td><td>${esc(IN?t.jurnal:t.keterangan)}</td><td style="white-space:nowrap">${IN?'':`<button class="x" data-print="${esc(t.no_bukti)}" aria-label="Cetak BBK" title="Cetak BBK" style="color:var(--ink)">🖨</button> `}${isClosed(t.tanggal)?'<span class="lock" title="Periode sudah ditutup">🔒</span>':`<button class="x" data-acl="admin" data-del="${esc(t.id)}" aria-label="Hapus">✕</button>`}</td></tr>`}).join('')||`<tr><td colspan="11" class="mute" style="padding:16px">Belum ada transaksi di periode ini.</td></tr>`;
+    $('#hB').innerHTML=r.slice(0,500).map(t=>{const tot=num(t.total)||num(t.qty)*num(t.price);tq+=0;return `<tr><td>${fdate(t.tanggal)}</td><td>${esc(t.no_bukti)}</td><td>${esc(IN?t.supplier:t.kepada)}</td><td><b>${esc(t.kode)}</b></td><td>${esc(t.nama)}</td><td class="n">${fmtQty(t.qty)}</td><td class="n">${fmt(t.price)}</td><td class="n">${fmt(tot)}</td><td>${katTag(normKat(t.kategori))}</td><td>${esc(IN?t.jurnal:t.keterangan)}</td><td style="white-space:nowrap">${IN?'':`<button class="x" data-print="${esc(t.no_bukti)}" aria-label="Cetak BBK" title="Cetak BBK" style="color:var(--ink)">🖨</button> `}${isClosed(t.tanggal)?'<span class="lock" title="Periode sudah ditutup">🔒</span>':`<button class="x" data-del="${esc(t.id)}" aria-label="Hapus">✕</button>`}</td></tr>`}).join('')||`<tr><td colspan="11" class="mute" style="padding:16px">Belum ada transaksi di periode ini.</td></tr>`;
     r.forEach(t=>{tq+=num(t.qty);tv+=num(t.total)||num(t.qty)*num(t.price)});
     $('#hF').innerHTML=r.length?`<tr><td colspan="5">Total (${r.length} baris)</td><td class="n">${fmtQty(tq)}</td><td></td><td class="n">${fmt(tv)}</td><td colspan="3"></td></tr>`:'';
   }};
@@ -1340,7 +1341,7 @@ PAGES.periode={
   mount(el){
     el.innerHTML=`<h2>Tutup Periode</h2><p class="lead">Periode yang ditutup terkunci: transaksi dan SO di bulan itu tidak bisa ditambah, diubah, atau dihapus, dan saldo awal ikut terkunci. Setiap kali menutup periode, file backup Excel otomatis terunduh. Tutup harus berurutan; buka kembali hanya periode terakhir.</p>
     <div class="kpi" id="pKpi"></div><div class="tblwrap"><table class="tbl" id="pT"></table></div>
-    <p class="note">Saldo awal sistem per <b>${fdate(START())}</b>. ${isAdmin()?'':'Hanya Administrator yang bisa menutup atau membuka periode.'}</p>`;
+    <p class="note">Saldo awal sistem per <b>${fdate(START())}</b>. ${isAdmin()?'':'Hanya role Master yang bisa menutup atau membuka periode.'}</p>`;
     $('#pT').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)this.act(b.dataset.act,b.dataset.ym)});this.refresh();
   },
   refresh(){
@@ -1420,14 +1421,14 @@ function applyRole(){
   ['admin','input'].forEach(r=>document.body.classList.toggle('r-'+r,ROLE===r));
   document.querySelectorAll('[data-roles]').forEach(el=>{el.hidden=!el.dataset.roles.split(' ').includes(ROLE)});
   const rs=$('#roleSel');if(rs)rs.value=ROLE;
-  $('#who').textContent=(ME&&ME.email?ME.email+' · ':'')+ROLE_NAME[ROLE];
+  statusOk();
   if(!allowed(route))location.hash='peta';else go();
 }
 async function loadPeriods(){const {data,error}=await sb.from('periode_tutup').select('*');if(!error)periods=data||[]}
 async function loadSettings(){const {data,error}=await sb.from('pengaturan').select('*');if(!error&&data){SETTINGS={};data.forEach(r=>SETTINGS[r.kunci]=r.nilai)}}
 
 /* ================= BOOT ================= */
-function statusOk(){if(sb)setStatus('Tersambung · '+items.length+' item',true);else setStatus('Mode lokal (browser ini saja)')}
+function statusOk(){if(sb){if(ME)setStatus('Tersambung | '+dispName(),true)}else setStatus('Mode lokal (browser ini saja)')}
 let listsVer=-1;
 function refreshLists(){
   if(listsVer===ver)return;listsVer=ver;
@@ -1457,11 +1458,11 @@ function subscribe(){
 async function afterLogin(session){
   $('#login').classList.remove('on');$('#logout').style.display='';
   setStatus('Memuat…');ME={email:session.user.email};
-  const {data:prof,error:pe}=await sb.from('profiles').select('role').eq('id',session.user.id).maybeSingle();
+  const {data:prof,error:pe}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();
   if(pe){setStatus('Database belum diupdate');$('#who').textContent=ME.email;toast('Jalankan update-v3.sql di Supabase dulu. ('+errMsg(pe)+')');return}
   if(!prof||!ROLE_NAME[prof.role]){setStatus('Belum punya akses');$('#who').textContent=ME.email;$('#vPeta').hidden=true;$('#vPage').hidden=false;
-    $('#page').innerHTML=`<h2>Akun belum diberi akses</h2><p class="lead">Akun <b>${esc(ME.email)}</b> sudah login, tapi belum punya role. Minta Administrator menjalankan di Supabase SQL Editor:<br><code>update public.profiles set role = 'input' where email = '${esc(ME.email)}';</code></p>`;return}
-  ROLE=prof.role;applyRole();
+    $('#page').innerHTML=`<h2>Akun belum diberi akses</h2><p class="lead">Akun <b>${esc(ME.email)}</b> sudah login, tapi belum punya role. Minta user Mastertor menjalankan di Supabase SQL Editor:<br><code>update public.profiles set role = 'input' where email = '${esc(ME.email)}';</code></p>`;return}
+  ME.nama=prof.nama||'';ROLE=prof.role;applyRole();
   try{await loadAll();subscribe()}catch(e){setStatus('Gagal memuat data');toast(errMsg(e))}
 }
 (async()=>{
