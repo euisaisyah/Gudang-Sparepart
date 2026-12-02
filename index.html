@@ -157,6 +157,14 @@ aside{background:var(--panel);border-left:1px solid var(--line);display:flex;fle
 .aside-top{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px}
 .aside-top .search{max-width:none}
 #printArea{display:none}
+[hidden]{display:none!important}
+body:not(.r-admin) [data-acl~=admin]{display:none!important}
+#who:empty{display:none}
+.lock{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:light-dark(#e8ecef,#2a3036);color:var(--mute)}
+.lock.on{background:light-dark(#fde8e6,#45201d);color:var(--danger)}
+.kc td.in{color:light-dark(#1d7a3a,#6fd08f)}.kc td.out{color:var(--danger)}
+.kc tr.sa td{background:var(--chip);font-weight:600}
+.diff{font-size:13px;line-height:1.5}.diff b{font-weight:600}.diff s{color:var(--danger)}.diff ins{text-decoration:none;color:light-dark(#1d7a3a,#6fd08f)}
 @media print{@page{size:A5 landscape;margin:8mm}
  body{display:block;background:#fff;color:#000}
  body>*:not(#printArea){display:none!important}
@@ -194,8 +202,16 @@ aside{background:var(--panel);border-left:1px solid var(--line);display:flex;fle
         <a href="#lap-beli">Lap Pembelian</a>
         <a href="#lap-pakai">Lap Pemakaian Sparepart</a>
         <a href="#mutasi">Mutasi Sparepart</a>
+        <a href="#kartu">Kartu Stok<small>Riwayat masuk/keluar per item</small></a>
+      </div></div>
+    <div class="dd"><button class="nb" data-dd="adm" aria-expanded="false">Periode <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="menu" id="dd-adm">
+        <a href="#periode">Tutup Periode<small>Kunci bulan + unduh backup</small></a>
+        <a href="#log" data-roles="admin">Log Perubahan<small>Siapa mengubah apa</small></a>
       </div></div>
   </nav>
+  <span class="pill" id="who"></span>
+  <select id="roleSel" class="pill" hidden title="Coba sebagai role lain (mode lokal)" style="border:1px solid var(--line);height:32px"><option value="admin">Lihat sebagai: Administrator</option><option value="input">Lihat sebagai: Input (tanpa hapus)</option></select>
   <span class="pill" id="status">Menghubungkan…</span>
   <button class="btn sm" id="logout" style="display:none">Keluar</button>
 </header>
@@ -256,7 +272,8 @@ aside{background:var(--panel);border-left:1px solid var(--line);display:flex;fle
     </div>
     <datalist id="satList"><option>PCS</option><option>SET</option><option>BOX</option><option>ROLL</option><option>MTR</option><option>KG</option><option>LTR</option><option>PACK</option><option>RIM</option><option>LUSIN</option></datalist>
     <div class="row">
-      <button type="button" class="btn danger" id="fDel" style="margin-right:auto;display:none">Hapus</button>
+      <button type="button" class="btn danger" id="fDel" data-acl="admin" style="margin-right:auto;display:none">Hapus</button>
+      <button type="button" class="btn" id="fKartu" style="display:none">Kartu stok</button>
       <button type="button" class="btn" id="fCancel">Batal</button>
       <button type="submit" class="btn pri" id="fSave">Simpan</button>
     </div>
@@ -359,30 +376,46 @@ function loadLocal(){Object.keys(TB).forEach(t=>{try{setTable(t,JSON.parse(local
 function saveLocal(t){try{localStorage.setItem(LSK(t),JSON.stringify(TB[t]()))}catch(e){toast('Penyimpanan browser penuh.')}}
 function setStatus(t,ok){const s=$('#status');s.textContent=t;s.classList.toggle('ok',!!ok)}
 const uid=()=>'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+/* ---- role, periode, log lokal ---- */
+let ROLE='admin',ME=null,periods=[],SETTINGS={};
+const ROLE_NAME={admin:'Administrator',input:'Input'};
+const ACL={log:'admin'};
+const allowed=r=>!ACL[r]||ACL[r].split(' ').includes(ROLE);
+const isAdmin=()=>ROLE==='admin';
+const START=()=>SETTINGS.tanggal_saldo_awal||CFG.tanggalSaldoAwal||'2026-11-01';
+const ymOf=d=>String(d||'').slice(0,7);
+const closedSet=()=>new Set(periods.map(p=>p.bulan));
+const isClosed=d=>!d||d<START()||closedSet().has(ymOf(d));
+const periodErr=d=>!d?'Tanggal kosong':d<START()?'Tanggal sebelum saldo awal ('+fdate(START())+')':closedSet().has(ymOf(d))?'Periode '+ymOf(d).split('-').reverse().join('/')+' sudah ditutup':'';
+const saLocked=()=>periods.length>0;
+function loadLocalExtra(){try{periods=JSON.parse(localStorage.getItem('gudang-v2-periode')||'[]')}catch(e){periods=[]}}
+function saveLocalExtra(){try{localStorage.setItem('gudang-v2-periode',JSON.stringify(periods))}catch(e){}}
+function localLog(tabel,aksi,o,n){if(sb)return;try{const a=JSON.parse(localStorage.getItem('gudang-v2-log')||'[]');a.unshift({id:uid(),waktu:new Date().toISOString(),user_email:'(mode lokal) '+ROLE_NAME[ROLE],tabel,aksi,record_id:(n||o||{}).id||'',kode:(n||o||{}).kode||(n||o||{}).bulan||'',data_lama:o||null,data_baru:n||null});localStorage.setItem('gudang-v2-log',JSON.stringify(a.slice(0,3000)))}catch(e){}}
 function merge(t,rows){const a=TB[t]().slice(),ix=new Map(a.map((r,i)=>[r.id,i]));rows.forEach(r=>{if(ix.has(r.id))a[ix.get(r.id)]=r;else{ix.set(r.id,a.length);a.push(r)}});setTable(t,a)}
 function errMsg(e){const m=String(e&&e.message||e||'');
   if(e&&e.code==='23505')return 'Kode item sudah ada (duplikat).';
   if(/row-level security|permission/i.test(m))return 'Akunmu tidak punya izin mengubah data.';
   if(/JWT|session/i.test(m))return 'Sesi login habis, silakan masuk lagi.';
-  if(/does not exist|schema cache/i.test(m))return 'Tabel/kolom belum ada di Supabase — jalankan update-v2.sql.';
+  if(/ditutup|terkunci|saldo awal|Tutup dulu|Buka dulu|tidak bisa dihapus|Bulan berjalan/i.test(m))return m;
+  if(/does not exist|schema cache/i.test(m))return 'Tabel/kolom belum ada di Supabase — jalankan update-v2.sql, update-v2.2.sql, dan update-v3.sql.';
   return 'Gagal: '+m.slice(0,120)}
 async function dbInsert(t,rows){
   if(!rows.length)return[];
   if(sb){let out=[];for(let i=0;i<rows.length;i+=500){const {data,error}=await sb.from(t).insert(rows.slice(i,i+500)).select();if(error){toast(errMsg(error));throw error}out=out.concat(data)}merge(t,out);onData();return out}
-  const out=rows.map(r=>({...r,id:uid(),created_at:new Date().toISOString()}));merge(t,out);saveLocal(t);onData();return out;
+  const out=rows.map(r=>({...r,id:uid(),created_at:new Date().toISOString()}));out.forEach(r=>localLog(t,'INSERT',null,r));merge(t,out);saveLocal(t);onData();return out;
 }
 async function dbUpdate(t,id,patch){
   if(sb){const {data,error}=await sb.from(t).update(patch).eq('id',id).select();if(error){toast(errMsg(error));throw error}merge(t,data);onData();return data[0]}
-  const a=TB[t]().map(r=>r.id===id?{...r,...patch}:r);setTable(t,a);saveLocal(t);onData();
+  const a=TB[t]().map(r=>{if(r.id!==id)return r;const n={...r,...patch};localLog(t,'UPDATE',r,n);return n});setTable(t,a);saveLocal(t);onData();
 }
 async function dbDelete(t,ids){
   if(!ids.length)return;
   if(sb){for(let i=0;i<ids.length;i+=200){const {error}=await sb.from(t).delete().in('id',ids.slice(i,i+200));if(error){toast(errMsg(error));throw error}}}
-  const s=new Set(ids);setTable(t,TB[t]().filter(r=>!s.has(r.id)));if(!sb)saveLocal(t);onData();
+  const s=new Set(ids);if(!sb)TB[t]().filter(r=>s.has(r.id)).forEach(r=>localLog(t,'DELETE',r,null));setTable(t,TB[t]().filter(r=>!s.has(r.id)));if(!sb)saveLocal(t);onData();
 }
 async function upsertItems(rows){
   if(sb){let out=[];for(let i=0;i<rows.length;i+=500){const {data,error}=await sb.from('items').upsert(rows.slice(i,i+500),{onConflict:'kode'}).select();if(error){toast(errMsg(error));throw error}out=out.concat(data)}merge('items',out);onData();return out}
-  const a=items.slice(),ix=new Map(a.map((r,i)=>[r.kode,i]));rows.forEach(r=>{if(ix.has(r.kode)){const i=ix.get(r.kode);a[i]={...a[i],...r}}else{ix.set(r.kode,a.length);a.push({...r,id:uid()})}});items=a;saveLocal('items');onData();
+  const a=items.slice(),ix=new Map(a.map((r,i)=>[r.kode,i]));rows.forEach(r=>{if(ix.has(r.kode)){const i=ix.get(r.kode);const n={...a[i],...r};localLog('items','UPDATE',a[i],n);a[i]=n}else{ix.set(r.kode,a.length);const n={...r,id:uid()};localLog('items','INSERT',null,n);a.push(n)}});items=a;saveLocal('items');onData();
 }
 
 /* ================= FORMAT ================= */
@@ -391,6 +424,7 @@ const fmt=(v,d=2)=>{const n=Number(v)||0;if(Math.abs(n)<1e-9)return '0';return n
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1,2)+'-'+pad(d.getDate(),2)};
 const monthStart=()=>today().slice(0,8)+'01';
 const monthEnd=()=>{const d=new Date();const e=new Date(d.getFullYear(),d.getMonth()+1,0);return e.getFullYear()+'-'+pad(e.getMonth()+1,2)+'-'+pad(e.getDate(),2)};
+const soDefault=()=>{const d=new Date();if(d.getDate()<=7){const e=new Date(d.getFullYear(),d.getMonth(),0);return e.getFullYear()+'-'+pad(e.getMonth()+1,2)+'-'+pad(e.getDate(),2)}return today()};
 const fdate=s=>s?String(s).slice(8,10)+'/'+String(s).slice(5,7)+'/'+String(s).slice(0,4):'';
 function parseDate(v){if(v===''||v==null)return '';
   if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1,2)+'-'+pad(d.getUTCDate(),2)}
@@ -743,20 +777,22 @@ function updSaT(){$('#fSaT').value=fmt(num($('#fSaQ').value)*num($('#fSaP').valu
 fLok.oninput=updKode;$('#fGd').onchange=updKode;fKode.oninput=()=>kodeTouched=true;$('#fSaQ').oninput=updSaT;$('#fSaP').oninput=updSaT;
 function openForm(it,loc){
   editing=it;kodeTouched=false;delArm=false;
-  $('#mTitle').textContent=it?'Ubah item':'Tambah item';$('#fDel').style.display=it?'':'none';$('#fDel').textContent='Hapus';
+  $('#mTitle').textContent=it?'Ubah item':'Tambah item';$('#fDel').style.display=it?'':'none';$('#fKartu').style.display=it?'':'none';$('#fDel').textContent='Hapus';
   const v=(k,d)=>it&&it[k]!=null?it[k]:d;
   $('#fNama').value=v('nama','');$('#fSpek').value=v('spek','');{const k=normKat(v('kategori','Sparepart'));if(!KATS.includes(k))$('#fKat').insertAdjacentHTML('beforeend',`<option>${esc(k)}</option>`);$('#fKat').value=k}$('#fSat').value=v('satuan','PCS');
   $('#fCat').value=v('catatan','');$('#fSaQ').value=v('saldo_awal_qty',0);$('#fSaP').value=v('saldo_awal_price',0);$('#fJur').value=v('jurnal_awal','');
   fLok.value=it?(it.lokasi||''):(loc&&CELL[loc]?loc:'');$('#fGd').value=it?gdOf(it):'Utama';$('#fLain').value=it?(it.lokasi_lain||''):'';fKode.value=it?it.kode:'';fKode.readOnly=!!it&&trx.some(t=>t.kode===it.kode);
   updKode();updSaT();
-  const c=it?curOf(it.kode).end:null;$('#mSub').textContent=it?`Stok saat ini ${fmtQty(c.q)} ${it.satuan||''} · nilai Rp ${fmt(c.v,0)}`:'Data master barang dan saldo awal.';
+  {const lk=saLocked();['fSaQ','fSaP','fJur'].forEach(id=>$('#'+id).readOnly=lk);$('#mSub').dataset.lk=lk?1:'';if(lk&&!it){$('#fSaQ').value=0;$('#fSaP').value=0;updSaT()}}
+  const c=it?curOf(it.kode).end:null;$('#mSub').textContent=(it?`Stok saat ini ${fmtQty(c.q)} ${it.satuan||''} · nilai Rp ${fmt(c.v,0)}`:'Data master barang dan saldo awal.')+(saLocked()?' · Saldo awal terkunci (sudah ada periode ditutup).':'');
   modal.classList.add('on');setTimeout(()=>$('#fNama').focus(),30);
 }
 function closeForm(){modal.classList.remove('on')}
-$('#addBtn').onclick=()=>openForm(null,selected);$('#fCancel').onclick=closeForm;
+$('#addBtn').onclick=()=>openForm(null,selected);
+$('#fKartu').onclick=()=>{if(!editing)return;kartuKode=editing.kode;closeForm();if(route==='kartu')PAGES.kartu.mount($('#page'));else location.hash='kartu'};$('#fCancel').onclick=closeForm;
 modal.addEventListener('click',e=>{if(e.target===modal)closeForm()});
 addEventListener('keydown',e=>{if(e.key==='Escape'){if(modal.classList.contains('on'))closeForm();closeMenus()}});
-$('#fDel').onclick=async()=>{if(!editing)return;
+$('#fDel').onclick=async()=>{if(!editing||!isAdmin())return;
   if(trx.some(t=>t.kode===editing.kode)||sos.some(s=>s.kode===editing.kode)){toast('Item ini sudah punya transaksi, tidak bisa dihapus.');return}
   if(!delArm){delArm=true;$('#fDel').textContent='Yakin hapus?';return}
   try{await dbDelete('items',[editing.id]);toast('Item '+editing.kode+' dihapus');closeForm()}catch(e){}};
@@ -794,7 +830,7 @@ function writeX(name,aoa,merges,widths){if(!needX())return;const ws=XLSX.utils.a
 
 /* ================= ROUTER & NAV ================= */
 let route='peta';
-const ROUTES=['peta','saldo-awal','input','output','so','lap-beli','lap-pakai','mutasi'];
+const ROUTES=['peta','saldo-awal','input','output','so','lap-beli','lap-pakai','mutasi','kartu','periode','log'];
 const PAGES={};
 function closeMenus(){document.querySelectorAll('.menu').forEach(m=>m.classList.remove('on'));document.querySelectorAll('[data-dd]').forEach(b=>b.setAttribute('aria-expanded','false'))}
 $('#nav').addEventListener('click',e=>{
@@ -804,7 +840,7 @@ $('#nav').addEventListener('click',e=>{
 });
 document.addEventListener('click',e=>{if(!e.target.closest('.dd'))closeMenus()});
 function go(){
-  const h=location.hash.slice(1);route=ROUTES.includes(h)?h:'peta';
+  const h=location.hash.slice(1);if(ROUTES.includes(h)&&!allowed(h)){toast('Menu ini khusus Administrator.');location.hash='peta';return}route=ROUTES.includes(h)?h:'peta';
   $('#vPeta').hidden=route!=='peta';$('#vPage').hidden=route==='peta';
   document.querySelectorAll('#nav [data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go===route));
   document.querySelectorAll('[data-dd]').forEach(b=>{const m=$('#dd-'+b.dataset.dd);b.classList.toggle('on',!!m.querySelector(`a[href="#${route}"]`))});
@@ -857,6 +893,7 @@ PAGES['saldo-awal']={
     $('#saN').textContent=r.length>L?`Menampilkan ${L} dari ${r.length} item — gunakan pencarian/filter untuk mempersempit. Total di bawah tetap menghitung semua.`:'';
   },
   async imp(file){
+    if(saLocked()){toast('Saldo awal terkunci karena sudah ada periode ditutup. Lokasi/gudang bisa diubah lewat form item.');return}
     if(!needX())return;let rows;try{rows=await readSheet(file)}catch(e){toast('File tidak bisa dibaca.');return}
     const h=headerMap(rows,{kode:['kode item','kode','kode barang','item code'],nama:['nama barang','nama','nama item','item name'],qty:['qty','quantity','jumlah'],price:['price','harga','harga satuan'],kat:['kategori','category'],jur:['jurnal awal','jurnal'],gd:['gudang','warehouse'],lok:['lokasi','rak','location'],lain:['lokasi lain'],sat:['satuan','unit','uom']});
     if(!h){toast('Header tidak dikenali. Minimal kolom: Kode Item, Nama Barang, Qty, Price.');return}
@@ -906,7 +943,7 @@ function trxPage(J){
     st.lines=[newLine(),newLine(),newLine()];st.imp=null;
     el.innerHTML=`<h2>${IN?'Input Barang':'Output Barang'}</h2><p class="lead">${IN?'Catat barang masuk / pembelian. Kode baru yang belum ada di master otomatis ditambahkan.':'Catat barang keluar / pemakaian. Price diisi otomatis dari harga rata-rata stok (moving average) per tanggal transaksi.'}</p>
     <div class="box"><div class="bar">
-      <label>Tanggal<input type="date" id="tD" value="${today()}"></label>
+      <label>Tanggal<input type="date" id="tD" value="${today()}" min="${START()}"></label>
       <label class="grow">${IN?'Supplier':'Kepada'}<input id="tP" list="${IN?'supList':'kpdList'}" placeholder="${IN?'Nama supplier':'Bagian / nama penerima'}"></label>
       ${IN?'<label class="grow">Jurnal<input id="tJ" placeholder="No. jurnal / akun"></label>':''}
       <label>No. bukti<input id="tNo" readonly style="width:150px"></label>
@@ -935,7 +972,7 @@ function trxPage(J){
     tl.addEventListener('change',e=>{const tr=e.target.closest('tr');if(!tr)return;const i=+tr.dataset.i;if(e.target.dataset.f==='kode'){e.target.value=st.lines[i].kode;this.fill(i)}});
     tl.addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;st.lines.splice(+b.closest('tr').dataset.i,1);if(!st.lines.length)st.lines.push(newLine());this.draw()});
     ['hD1','hD2','hQ'].forEach(id=>$('#'+id).addEventListener('input',()=>this.refresh()));
-    $('#hB').addEventListener('click',async e=>{const pb=e.target.closest('[data-print]');if(pb){printBBK(pb.dataset.print);return}const b=e.target.closest('[data-del]');if(!b)return;const t=trx.find(x=>x.id===b.dataset.del);if(!t)return;
+    $('#hB').addEventListener('click',async e=>{const pb=e.target.closest('[data-print]');if(pb){printBBK(pb.dataset.print);return}const b=e.target.closest('[data-del]');if(!b||!isAdmin())return;const t=trx.find(x=>x.id===b.dataset.del);if(!t)return;
       const same=trx.filter(x=>x.no_bukti===t.no_bukti&&x.jenis===J);
       if(await ask('Hapus transaksi',`Hapus ${t.kode} (${fmtQty(t.qty)}) dari ${t.no_bukti}?${same.length>1?' Bukti ini punya '+same.length+' baris; hanya baris ini yang dihapus.':''}`,'Hapus'))try{await dbDelete('transaksi',[t.id]);toast('Dihapus')}catch(err){}});
     this.draw();this.refresh();
@@ -998,6 +1035,7 @@ function trxPage(J){
     P.rows.slice().sort((a,b)=>a.tgl<b.tgl?-1:a.tgl>b.tgl?1:a.line-b.line).forEach(r=>{
       r.err='';r.warn='';const mm=BYKODE[r.kode];
       if(!r.kode)r.err=r.nama?'Nama barang tidak ditemukan di master':'Kode & nama kosong';else if(!(r.qty>0))r.err='Qty harus > 0';else if(!/^\d{4}-\d{2}-\d{2}$/.test(r.tgl))r.err='Tanggal tidak valid';
+      else if(periodErr(r.tgl))r.err=periodErr(r.tgl);
       else if(IN){if(!mm&&!r.nama&&fN[r.kode])r.nama=fN[r.kode];if(!mm&&!r.kat&&fK[r.kode])r.kat=fK[r.kode];if(!mm&&!r.nama)r.err='Kode baru, nama barang wajib';else if(r.auto&&r.auto.st==='new')r.warn=resTxt(r.auto);else if(!mm)r.warn='Kode baru → ditambah ke master';if(!r.err&&!(r.price>0))r.warn=(r.warn?r.warn+'; ':'')+'Price 0'}
       else{if(!mm)r.err='Kode tidak ada di master';else{const s=stockAt(r.kode,r.tgl),key=r.kode;const before=(used[key]||[]).filter(x=>x.tgl<=r.tgl).reduce((a,x)=>a+x.qty,0);r.price=Math.round(s.avg*100)/100;r.avail=s.q-before;(used[key]=used[key]||[]).push(r);if(r.qty>r.avail+1e-9)r.warn='Melebihi stok ('+fmtQty(r.avail)+')'}}
       r.namaF=mm?mm.nama:r.nama;r.katF=mm?normKat(mm.kategori):(r.kat||'Sparepart');if(!r.err&&r.auto&&r.auto.st!=='new'&&!r.warn)r.info=resTxt(r.auto);else r.info='';
@@ -1027,6 +1065,7 @@ function trxPage(J){
   async save(){
     const d=$('#tD').value,party=$('#tP').value.trim();
     if(!d){toast('Tanggal wajib diisi.');return}
+    {const pe=periodErr(d);if(pe){toast(pe+' — transaksi tidak bisa disimpan.');return}}
     const ls=st.lines.filter(l=>l.kode||l.qty||String(l.nama||'').trim());
     {const RS=makeResolver();for(const l of ls)if(!l.kode&&String(l.nama||'').trim()){const R=RS(l.nama,l.kat,!IN);if(R&&R.kode){l.kode=R.kode;l.autoTxt=resTxt(R)}}}
     const autoN=ls.filter(l=>l.autoTxt&&!BYKODE[l.kode]);
@@ -1052,7 +1091,7 @@ function trxPage(J){
     const r=trx.filter(t=>t.jenis===J&&t.tanggal>=d1&&t.tanggal<=d2&&(!q||[t.kode,t.nama,t.supplier,t.kepada,t.no_bukti,t.keterangan,t.jurnal].some(v=>String(v||'').toLowerCase().includes(q))))
       .sort((a,b)=>a.tanggal<b.tanggal?1:a.tanggal>b.tanggal?-1:String(b.no_bukti).localeCompare(String(a.no_bukti)));
     let tq=0,tv=0;
-    $('#hB').innerHTML=r.slice(0,500).map(t=>{const tot=num(t.total)||num(t.qty)*num(t.price);tq+=0;return `<tr><td>${fdate(t.tanggal)}</td><td>${esc(t.no_bukti)}</td><td>${esc(IN?t.supplier:t.kepada)}</td><td><b>${esc(t.kode)}</b></td><td>${esc(t.nama)}</td><td class="n">${fmtQty(t.qty)}</td><td class="n">${fmt(t.price)}</td><td class="n">${fmt(tot)}</td><td>${katTag(normKat(t.kategori))}</td><td>${esc(IN?t.jurnal:t.keterangan)}</td><td style="white-space:nowrap">${IN?'':`<button class="x" data-print="${esc(t.no_bukti)}" aria-label="Cetak BBK" title="Cetak BBK" style="color:var(--ink)">🖨</button> `}<button class="x" data-del="${esc(t.id)}" aria-label="Hapus">✕</button></td></tr>`}).join('')||`<tr><td colspan="11" class="mute" style="padding:16px">Belum ada transaksi di periode ini.</td></tr>`;
+    $('#hB').innerHTML=r.slice(0,500).map(t=>{const tot=num(t.total)||num(t.qty)*num(t.price);tq+=0;return `<tr><td>${fdate(t.tanggal)}</td><td>${esc(t.no_bukti)}</td><td>${esc(IN?t.supplier:t.kepada)}</td><td><b>${esc(t.kode)}</b></td><td>${esc(t.nama)}</td><td class="n">${fmtQty(t.qty)}</td><td class="n">${fmt(t.price)}</td><td class="n">${fmt(tot)}</td><td>${katTag(normKat(t.kategori))}</td><td>${esc(IN?t.jurnal:t.keterangan)}</td><td style="white-space:nowrap">${IN?'':`<button class="x" data-print="${esc(t.no_bukti)}" aria-label="Cetak BBK" title="Cetak BBK" style="color:var(--ink)">🖨</button> `}${isClosed(t.tanggal)?'<span class="lock" title="Periode sudah ditutup">🔒</span>':`<button class="x" data-acl="admin" data-del="${esc(t.id)}" aria-label="Hapus">✕</button>`}</td></tr>`}).join('')||`<tr><td colspan="11" class="mute" style="padding:16px">Belum ada transaksi di periode ini.</td></tr>`;
     r.forEach(t=>{tq+=num(t.qty);tv+=num(t.total)||num(t.qty)*num(t.price)});
     $('#hF').innerHTML=r.length?`<tr><td colspan="5">Total (${r.length} baris)</td><td class="n">${fmtQty(tq)}</td><td></td><td class="n">${fmt(tv)}</td><td colspan="3"></td></tr>`:'';
   }};
@@ -1066,7 +1105,7 @@ PAGES.so={
     this.pending=null;
     el.innerHTML=`<h2>Input Hasil SO</h2><p class="lead">Upload Excel hasil stock opname berisi <b>Kode Item | Nama Barang | Qty</b>. Qty SO menjadi stok aktual per tanggal SO; selisihnya dinilai dengan harga rata-rata saat itu. Item yang tidak ada di file dianggap tidak di-SO.</p>
     <div class="box"><div class="bar">
-      <label>Tanggal SO<input type="date" id="soD" value="${monthEnd()<today()?monthEnd():today()}"></label>
+      <label>Tanggal SO<input type="date" id="soD" min="${START()}" value="${soDefault()}"></label>
       <label class="btn pri" for="soFile">Pilih file Excel</label><input id="soFile" type="file" accept=".xlsx,.xls,.csv" class="sr">
       <button class="btn" id="soTpl">Template</button>
     </div><div id="soPrev"><p class="note">Belum ada file dipilih.</p></div></div>
@@ -1075,7 +1114,7 @@ PAGES.so={
     $('#soFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)this.load(f)};
     $('#soD').addEventListener('change',()=>{if(this.pending)this.preview()});
     $('#soPrev').addEventListener('click',e=>{if(e.target.id==='soSave')this.save();if(e.target.id==='soCancel'){this.pending=null;$('#soPrev').innerHTML='<p class="note">Dibatalkan.</p>'}});
-    $('#soH').addEventListener('click',async e=>{const b=e.target.closest('[data-batch]');if(!b)return;const ids=sos.filter(s=>s.batch===b.dataset.batch).map(s=>s.id);
+    $('#soH').addEventListener('click',async e=>{const b=e.target.closest('[data-batch]');if(!b||!isAdmin())return;const ids=sos.filter(s=>s.batch===b.dataset.batch).map(s=>s.id);
       if(await ask('Hapus hasil SO',`Hapus ${ids.length} baris SO batch ini? Stok aktual akan kembali ke perhitungan buku.`,'Hapus'))try{await dbDelete('stock_opname',ids);toast('Hasil SO dihapus')}catch(err){}});
     this.refresh();
   },
@@ -1097,6 +1136,7 @@ PAGES.so={
   },
   async save(){
     const P=this.pending;if(!P)return;const d=$('#soD').value;if(!d){toast('Tanggal SO wajib diisi.');return}
+    {const pe=periodErr(d);if(pe){toast(pe+' — hasil SO tidak bisa disimpan.');return}}
     const exist=sos.filter(s=>s.tanggal===d);
     if(exist.length&&!await ask('Sudah ada SO di tanggal ini',`Sudah ada ${exist.length} baris SO tanggal ${fdate(d)}. Baris untuk kode yang sama akan menimpa yang lama. Lanjut?`,'Lanjut'))return;
     const batch='SO-'+d.replace(/-/g,'')+'-'+Date.now().toString(36).slice(-4).toUpperCase();
@@ -1112,7 +1152,7 @@ PAGES.so={
   refresh(){
     if(!$('#soH'))return;const g=new Map();sos.forEach(s=>{const k=s.batch||('-'+s.tanggal);const o=g.get(k)||{batch:k,tanggal:s.tanggal,n:0,q:0,at:s.created_at||''};o.n++;o.q+=num(s.qty);if((s.created_at||'')>o.at)o.at=s.created_at;g.set(k,o)});
     const r=[...g.values()].sort((a,b)=>a.tanggal<b.tanggal?1:-1);
-    $('#soH').innerHTML=r.map(o=>`<tr><td>${fdate(o.tanggal)}</td><td>${esc(o.batch)}</td><td class="n">${o.n}</td><td class="n">${fmtQty(o.q)}</td><td>${o.at?esc(new Date(o.at).toLocaleString('id-ID')):''}</td><td><button class="x" data-batch="${esc(o.batch)}" aria-label="Hapus batch">✕</button></td></tr>`).join('')||'<tr><td colspan="6" class="mute" style="padding:16px">Belum ada hasil SO.</td></tr>';
+    $('#soH').innerHTML=r.map(o=>`<tr><td>${fdate(o.tanggal)}</td><td>${esc(o.batch)}</td><td class="n">${o.n}</td><td class="n">${fmtQty(o.q)}</td><td>${o.at?esc(new Date(o.at).toLocaleString('id-ID')):''}</td><td>${isClosed(o.tanggal)?'<span class="lock" title="Periode sudah ditutup">🔒</span>':`<button class="x" data-acl="admin" data-batch="${esc(o.batch)}" aria-label="Hapus batch">✕</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="mute" style="padding:16px">Belum ada hasil SO.</td></tr>';
     if(this.pending)this.preview();
   }
 };
@@ -1221,6 +1261,171 @@ function printBBK(no){
   setTimeout(()=>{try{window.print()}catch(e){toast('Browser menolak cetak.')}},50);
 }
 
+/* ================= PAGE: KARTU STOK ================= */
+let kartuKode='';
+function kartuData(k,d1,d2){
+  buildLedger();const m=BYKODE[k],ev=LEDGER[k]||[];
+  let q=num(m&&m.saldo_awal_qty),v=q*num(m&&m.saldo_awal_price),last=num(m&&m.saldo_awal_price);
+  const rows=[];let awal=null;
+  const push=(e,o)=>rows.push(Object.assign({d:e.d,ref:e.ref},o,{sq:q,sv:v,avg:q>1e-9?v/q:last}));
+  for(const e of ev){
+    if(e.d>d2)break;
+    if(!awal&&e.d>=d1)awal={q,v};
+    const avg=q>1e-9?v/q:last,inP=e.d>=d1;
+    if(e.t==='IN'){q+=e.q;v+=e.q*e.p;if(q>1e-9)last=v/q;else last=e.p||last;if(inP)push(e,{jenis:'Masuk',no:e.ref.no_bukti,ket:e.ref.supplier||'',iq:e.q,ip:e.p,iv:e.q*e.p})}
+    else if(e.t==='OUT'){const c=e.q*avg;q-=e.q;v-=c;if(inP)push(e,{jenis:'Keluar',no:e.ref.no_bukti,ket:[e.ref.kepada,e.ref.keterangan].filter(Boolean).join(' · '),oq:e.q,op:avg,ov:c})}
+    else{const nv=e.q*avg,dq=e.q-q,dv=nv-v;q=e.q;v=nv;if(inP)push(e,{jenis:'Stock opname',no:e.ref.batch||'',ket:'Hasil SO '+fmtQty(e.q)+' (selisih '+fmtQty(dq)+')',iq:dq>0?dq:0,iv:dq>0?dv:0,oq:dq<0?-dq:0,ov:dq<0?-dv:0,ip:avg,op:avg})}
+    if(Math.abs(q)<1e-9){q=0;v=0}
+  }
+  if(!awal)awal={q,v};
+  return{m,awal,rows,akhir:{q,v}};
+}
+PAGES.kartu={
+  mount(el){
+    el.innerHTML=`<h2>Kartu Stok</h2><p class="lead">Riwayat masuk, keluar, dan stock opname per item dengan saldo berjalan (harga rata-rata bergerak).</p>
+    <div class="bar"><label class="grow">Item<input id="kK" list="itemList" placeholder="Ketik kode atau nama barang" value="${esc(kartuKode)}" autocomplete="off"></label>
+      <label>Dari<input type="date" id="kD1" value="${START()}"></label><label>Sampai<input type="date" id="kD2" value="${today()}"></label>
+      <button class="btn" id="kX">Export Excel</button></div>
+    <div id="kInfo"></div><div class="tblwrap" style="max-height:68vh"><table class="tbl kc" id="kT"></table></div>`;
+    const sel=()=>{const v=$('#kK').value.trim().toUpperCase();let k=BYKODE[v]?v:'';if(!k){const it=items.find(i=>nn(i.nama)===nn($('#kK').value));if(it)k=it.kode}if(k){kartuKode=k;if($('#kK').value!==k)$('#kK').value=k}this.refresh()};
+    $('#kK').addEventListener('change',sel);$('#kK').addEventListener('input',()=>{const v=$('#kK').value.trim().toUpperCase();if(BYKODE[v])sel()});
+    ['kD1','kD2'].forEach(id=>$('#'+id).addEventListener('input',()=>this.refresh()));
+    $('#kX').onclick=()=>this.exp();this.refresh();
+  },
+  refresh(){
+    if(!$('#kT'))return;buildLedger();const k=kartuKode;
+    if(!k||!BYKODE[k]&&!LEDGER[k]){$('#kInfo').innerHTML='<p class="note">Pilih item dulu.</p>';$('#kT').innerHTML='';return}
+    const d1=$('#kD1').value||START(),d2=$('#kD2').value||'9999-12-31',K=kartuData(k,d1,d2),m=K.m||{};
+    const ti={q:0,v:0},to={q:0,v:0};K.rows.forEach(r=>{ti.q+=r.iq||0;ti.v+=r.iv||0;to.q+=r.oq||0;to.v+=r.ov||0});
+    $('#kInfo').innerHTML=`<div class="kpi"><div><strong style="font-size:20px">${esc(k)}</strong>${esc(nameOf(k))}</div><div><strong style="font-size:20px">${katTag(katOf(k))}</strong>${esc(gdOf(m))} · ${esc(m.lokasi||'—')}${m.lokasi_lain?' (+'+esc(m.lokasi_lain)+')':''}</div><div><strong>${fmtQty(K.awal.q)}</strong>saldo ${fdate(d1)}</div><div><strong>${fmtQty(ti.q)} / ${fmtQty(to.q)}</strong>masuk / keluar</div><div><strong>${fmtQty(K.akhir.q)} ${esc(m.satuan||'')}</strong>saldo ${fdate(d2>'9000'?today():d2)} · Rp ${fmt(K.akhir.v,0)}</div></div>`;
+    const c=(q,p,v,cls)=>q?`<td class="n ${cls}">${fmtQty(q)}</td><td class="n">${fmt(p)}</td><td class="n">${fmt(v)}</td>`:'<td></td><td></td><td></td>';
+    $('#kT').innerHTML=`<thead><tr class="g"><th rowspan="2" style="text-align:left;border-left:0">Tanggal</th><th rowspan="2" style="text-align:left">No. Bukti</th><th rowspan="2" style="text-align:left">Jenis</th><th rowspan="2" style="text-align:left">Keterangan</th><th colspan="3">Masuk</th><th colspan="3">Keluar</th><th colspan="3">Saldo</th></tr>
+      <tr class="s">${'<th class="n bl">Qty</th><th class="n">Price</th><th class="n">Total</th>'.repeat(3)}</tr></thead>
+      <tbody><tr class="sa"><td>${fdate(d1)}</td><td></td><td>Saldo awal</td><td>${d1<=START()?'Saldo awal master':'Saldo per tanggal'}</td><td></td><td></td><td></td><td></td><td></td><td></td><td class="n bl">${fmtQty(K.awal.q)}</td><td class="n">${fmt(pr(K.awal))}</td><td class="n">${fmt(K.awal.v)}</td></tr>
+      ${K.rows.map(r=>`<tr><td>${fdate(r.d)}</td><td>${esc(r.no)}</td><td>${esc(r.jenis)}</td><td>${esc(r.ket)}</td>${c(r.iq,r.ip,r.iv,'in bl')}${c(r.oq,r.op,r.ov,'out bl')}<td class="n bl">${fmtQty(r.sq)}</td><td class="n">${fmt(r.avg)}</td><td class="n">${fmt(r.sv)}</td></tr>`).join('')||'<tr><td colspan="13" class="mute" style="padding:14px">Tidak ada transaksi di periode ini.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="4">Total</td><td class="n bl">${fmtQty(ti.q)}</td><td></td><td class="n">${fmt(ti.v)}</td><td class="n bl">${fmtQty(to.q)}</td><td></td><td class="n">${fmt(to.v)}</td><td class="n bl">${fmtQty(K.akhir.q)}</td><td class="n">${fmt(pr(K.akhir))}</td><td class="n">${fmt(K.akhir.v)}</td></tr></tfoot>`;
+  },
+  exp(){const k=kartuKode;if(!k)return toast('Pilih item dulu.');const d1=$('#kD1').value||START(),d2=$('#kD2').value||'9999-12-31',K=kartuData(k,d1,d2);
+    const aoa=[['Kartu Stok — '+k+' '+nameOf(k)],['Periode '+fdate(d1)+' s/d '+fdate(d2)],[],['Tanggal','No. Bukti','Jenis','Keterangan','Masuk Qty','Masuk Price','Masuk Total','Keluar Qty','Keluar Price','Keluar Total','Saldo Qty','Saldo Price','Saldo Total'],
+      [fdate(d1),'','Saldo awal','','','','','','','',K.awal.q,pr(K.awal),K.awal.v]].concat(K.rows.map(r=>[fdate(r.d),r.no,r.jenis,r.ket,r.iq||'',r.iq?r.ip:'',r.iq?r.iv:'',r.oq||'',r.oq?r.op:'',r.oq?r.ov:'',r.sq,r.avg,r.sv]));
+    writeX('kartu-stok-'+k+'-'+d1+'_'+d2+'.xlsx',aoa,null,[11,16,13,30,9,11,13,9,11,13,9,11,14])}
+};
+
+/* ================= PAGE: TUTUP PERIODE ================= */
+function monthsList(){const out=[];let [y,m]=START().slice(0,7).split('-').map(Number);const end=today().slice(0,7);
+  while(true){const k=y+'-'+pad(m,2);out.push(k);if(k>=end||out.length>240)break;m++;if(m>12){m=1;y++}}return out}
+const mEnd=ym=>{const [y,m]=ym.split('-').map(Number);const e=new Date(y,m,0);return ym+'-'+pad(e.getDate(),2)};
+const mName=ym=>{const [y,m]=ym.split('-').map(Number);return ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][m-1]+' '+y};
+function mutasiRows(d1,d2){buildLedger();return Object.keys(allKodes()).map(k=>{const r=runItem(k,d1,d2);r.nama=nameOf(k);r.kat=katOf(k);return r}).sort((a,b)=>a.kode.localeCompare(b.kode,'id',{numeric:true}))}
+function writeBook(name,sheets){if(!needX())return false;const wb=XLSX.utils.book_new();sheets.forEach(sh=>{const ws=XLSX.utils.aoa_to_sheet(sh.aoa);if(sh.merges)ws['!merges']=sh.merges;if(sh.widths)ws['!cols']=sh.widths.map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,sh.name.slice(0,31))});XLSX.writeFile(wb,name);return true}
+function backupPeriode(ym,info){
+  const d1=ym+'-01',d2=mEnd(ym),rows=mutasiRows(d1,d2),G=[['sa','Saldo Awal'],['inn','Masuk'],['out','Keluar'],['should','Saldo Akhir - Seharusnya'],['so','Stock Opname'],['sel','Selisih'],['end','Saldo Akhir - Aktual']];
+  const h1=['Kode Item','Nama Barang','Kategori'],h2=['','',''];G.forEach(([,t])=>{h1.push(t,'','');h2.push('Qty','Price','Total')});
+  const trip=x=>x?[x.q,pr(x),x.v]:['','',''];const sum={};G.forEach(([k])=>sum[k]={q:0,v:0});rows.forEach(r=>G.forEach(([k])=>{if(r[k]){sum[k].q+=r[k].q;sum[k].v+=r[k].v}}));
+  const mut=[['Mutasi Sparepart — '+mName(ym)],['Periode '+fdate(d1)+' s/d '+fdate(d2)],[],h1,h2].concat(rows.filter(r=>Math.abs(r.sa.q)>1e-9||r.inn.q||r.out.q||r.so||Math.abs(r.end.q)>1e-9).map(r=>[r.kode,r.nama,r.kat].concat(...G.map(([k])=>trip(r[k])))),[['TOTAL','',''].concat(...G.map(([k])=>[sum[k].q,'',sum[k].v]))]);
+  const merges=[0,1,2].map(c=>({s:{r:3,c},e:{r:4,c}})).concat(G.map((g,i)=>({s:{r:3,c:3+i*3},e:{r:3,c:5+i*3}})));
+  const TC=['jenis','no_bukti','tanggal','supplier','kepada','kode','nama','qty','price','total','kategori','jurnal','keterangan','created_at','id'];
+  const IC=['kode','nama','kategori','satuan','gudang','lokasi','lokasi_lain','saldo_awal_qty','saldo_awal_price','jurnal_awal','spek','catatan','kode_lama','id'];
+  const SC=['tanggal','batch','kode','nama','qty','created_at','id'];
+  const srt=(a,f)=>a.slice().sort((x,y)=>String(f(x)).localeCompare(String(f(y)),'id',{numeric:true}));
+  return writeBook('backup-gudang-sparepart-'+ym+'-dibuat-'+(()=>{const d=new Date();return d.getFullYear()+pad(d.getMonth()+1,2)+pad(d.getDate(),2)+'-'+pad(d.getHours(),2)+pad(d.getMinutes(),2)})()+'.xlsx',[
+    {name:'Info',aoa:[['Backup Gudang Sparepart'],['Periode',mName(ym)],['Status',info||'Ditutup'],['Dibuat',new Date().toLocaleString('id-ID')],['Oleh',ME&&ME.email||'(mode lokal)'],['Saldo awal sistem',fdate(START())],[],['Jumlah item master',items.length],['Jumlah transaksi (semua)',trx.length],['Jumlah baris SO (semua)',sos.length],[],['Nilai saldo awal periode',sum.sa.v],['Nilai masuk',sum.inn.v],['Nilai keluar',sum.out.v],['Nilai selisih SO',sum.sel.v],['Nilai saldo akhir aktual',sum.end.v]],widths:[26,26]},
+    {name:'Mutasi '+ym,aoa:mut,merges,widths:[12,30,13].concat(...G.map(()=>[8,12,14]))},
+    {name:'Master Item',aoa:[IC].concat(srt(items,i=>i.kode).map(i=>IC.map(c=>i[c]??''))),widths:[12,34,13,8,13,10,24,10,12,11,18,18,12,10]},
+    {name:'Transaksi',aoa:[TC].concat(srt(trx,t=>t.tanggal+'|'+t.no_bukti).map(t=>TC.map(c=>t[c]??''))),widths:[6,16,11,18,18,12,30,8,12,14,12,10,20,20,10]},
+    {name:'Stock Opname',aoa:[SC].concat(srt(sos,x=>x.tanggal+'|'+x.kode).map(x=>SC.map(c=>x[c]??''))),widths:[11,20,12,30,8,20,10]}
+  ]);
+}
+PAGES.periode={
+  mount(el){
+    el.innerHTML=`<h2>Tutup Periode</h2><p class="lead">Periode yang ditutup terkunci: transaksi dan SO di bulan itu tidak bisa ditambah, diubah, atau dihapus, dan saldo awal ikut terkunci. Setiap kali menutup periode, file backup Excel otomatis terunduh. Tutup harus berurutan; buka kembali hanya periode terakhir.</p>
+    <div class="kpi" id="pKpi"></div><div class="tblwrap"><table class="tbl" id="pT"></table></div>
+    <p class="note">Saldo awal sistem per <b>${fdate(START())}</b>. ${isAdmin()?'':'Hanya Administrator yang bisa menutup atau membuka periode.'}</p>`;
+    $('#pT').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)this.act(b.dataset.act,b.dataset.ym)});this.refresh();
+  },
+  refresh(){
+    if(!$('#pT'))return;const cs=closedSet(),ms=monthsList(),cur=today().slice(0,7);
+    const lastClosed=periods.map(p=>p.bulan).sort().pop()||'',nextOpen=ms.find(m=>!cs.has(m));
+    $('#pKpi').innerHTML=`<div><strong>${fdate(START())}</strong>saldo awal</div><div><strong>${lastClosed?mName(lastClosed):'—'}</strong>periode terakhir ditutup</div><div><strong>${nextOpen&&nextOpen<cur?mName(nextOpen):'—'}</strong>siap ditutup berikutnya</div>`;
+    $('#pT').innerHTML=`<thead><tr><th>Periode</th><th>Status</th><th class="n">Transaksi masuk</th><th class="n">Transaksi keluar</th><th class="n">Baris SO</th><th class="n">Nilai masuk</th><th class="n">Nilai keluar</th><th class="n">Saldo akhir</th><th>Ditutup oleh</th><th></th></tr></thead><tbody>`+
+      ms.slice().reverse().map(ym=>{const d1=ym+'-01',d2=mEnd(ym),tin=trx.filter(t=>t.jenis==='IN'&&t.tanggal>=d1&&t.tanggal<=d2),tout=trx.filter(t=>t.jenis==='OUT'&&t.tanggal>=d1&&t.tanggal<=d2),so=sos.filter(x=>x.tanggal>=d1&&x.tanggal<=d2);
+        const p=periods.find(x=>x.bulan===ym),closed=!!p,isCur=ym>=cur;
+        let tot={i:0,o:0,e:0};if(closed||ym===nextOpen){mutasiRows(d1,d2).forEach(r=>{tot.i+=r.inn.v;tot.o+=r.out.v;tot.e+=r.end.v})}
+        const btn=closed?`<button class="btn sm" data-act="bk" data-ym="${ym}">Unduh backup</button>${ym===lastClosed?` <button class="btn sm" data-acl="admin" data-act="open" data-ym="${ym}">Buka kembali</button>`:''}`:(ym===nextOpen&&!isCur?`<button class="btn pri sm" data-acl="admin" data-act="close" data-ym="${ym}">Tutup periode</button>`:isCur?'<span class="note">bulan berjalan</span>':'');
+        return `<tr><td><b>${mName(ym)}</b></td><td>${closed?'<span class="lock on">🔒 Ditutup</span>':'<span class="lock">Terbuka</span>'}</td><td class="n">${tin.length}</td><td class="n">${tout.length}</td><td class="n">${so.length}</td><td class="n">${closed||ym===nextOpen?fmt(tot.i,0):''}</td><td class="n">${closed||ym===nextOpen?fmt(tot.o,0):''}</td><td class="n">${closed||ym===nextOpen?fmt(tot.e,0):''}</td><td>${p?esc((p.ditutup_oleh||'')+' · '+(p.ditutup_pada?new Date(p.ditutup_pada).toLocaleString('id-ID'):'')):''}</td><td style="white-space:nowrap">${btn}</td></tr>`}).join('')+'</tbody>';
+  },
+  async act(a,ym){
+    if(a==='bk'){backupPeriode(ym,'Ditutup (unduh ulang)');return}
+    if(!isAdmin())return;
+    if(a==='close'){
+      const d1=ym+'-01',d2=mEnd(ym),noSO=!sos.some(x=>x.tanggal>=d1&&x.tanggal<=d2);
+      if(!await ask('Tutup periode '+mName(ym)+'?',`Semua transaksi & SO bulan ${mName(ym)} akan dikunci${periods.length?'':' dan saldo awal ikut terkunci'}. File backup akan terunduh otomatis.${noSO?' Catatan: belum ada hasil SO di bulan ini.':''}`,'Tutup & unduh backup'))return;
+      const row={bulan:ym,ditutup_pada:new Date().toISOString(),ditutup_oleh:ME&&ME.email||'(mode lokal)'};
+      if(sb){const {error}=await sb.from('periode_tutup').insert({bulan:ym});if(error){toast(errMsg(error));return}await loadPeriods()}else{periods=periods.concat(row);saveLocalExtra();localLog('periode_tutup','INSERT',null,row)}
+      onData();const ok=backupPeriode(ym,'Ditutup');toast('Periode '+mName(ym)+' ditutup'+(ok?' · backup terunduh':' · backup gagal, klik Unduh backup'));
+    }
+    if(a==='open'){
+      if(!await ask('Buka kembali '+mName(ym)+'?','Transaksi bulan ini bisa diubah lagi. Pastikan ada alasan (koreksi) dan tutup lagi setelah selesai.','Buka kembali'))return;
+      if(sb){const {error}=await sb.from('periode_tutup').delete().eq('bulan',ym);if(error){toast(errMsg(error));return}await loadPeriods()}else{const o=periods.find(p=>p.bulan===ym);periods=periods.filter(p=>p.bulan!==ym);saveLocalExtra();localLog('periode_tutup','DELETE',o,null)}
+      onData();toast('Periode '+mName(ym)+' dibuka kembali');
+    }
+  }
+};
+
+/* ================= PAGE: LOG PERUBAHAN ================= */
+const LOG_TB={items:'Master item',transaksi:'Transaksi',stock_opname:'Stock opname',periode_tutup:'Tutup periode',pengaturan:'Pengaturan',profiles:'Pengguna'};
+const LOG_AK={INSERT:'Tambah',UPDATE:'Ubah',DELETE:'Hapus'};
+const LOG_HIDE=new Set(['id','created_at','updated_at','created_by']);
+function logDesc(l){const o=l.data_lama||{},n=l.data_baru||{},x=l.aksi==='DELETE'?o:n;
+  if(l.aksi==='UPDATE'){const ks=Object.keys(n).filter(k=>!LOG_HIDE.has(k)&&JSON.stringify(o[k]??null)!==JSON.stringify(n[k]??null));
+    return ks.map(k=>`<b>${esc(k)}</b>: <s>${esc(o[k]??'—')}</s> → <ins>${esc(n[k]??'—')}</ins>`).join('<br>')||'<span class="mute">(tanpa perubahan isi)</span>'}
+  if(l.tabel==='transaksi')return esc([x.jenis==='IN'?'Masuk':'Keluar',x.no_bukti,fdate(x.tanggal),x.nama,'qty '+fmtQty(x.qty),x.supplier||x.kepada].filter(Boolean).join(' · '));
+  if(l.tabel==='stock_opname')return esc(['SO',fdate(x.tanggal),x.nama,'qty '+fmtQty(x.qty)].join(' · '));
+  if(l.tabel==='items')return esc([x.nama,'saldo awal '+fmtQty(x.saldo_awal_qty)+' @ '+fmt(x.saldo_awal_price),x.gudang,x.lokasi].filter(Boolean).join(' · '));
+  if(l.tabel==='periode_tutup')return esc(mName(x.bulan||'2000-01'));
+  return esc(JSON.stringify(x).slice(0,200))}
+PAGES.log={
+  data:[],
+  mount(el){
+    const d=new Date(Date.now()-6*864e5);
+    el.innerHTML=`<h2>Log Perubahan</h2><p class="lead">Catatan otomatis setiap data ditambah, diubah, atau dihapus — termasuk siapa dan kapan. Log dicatat oleh database, tidak bisa diedit dari web.</p>
+    <div class="bar"><label>Dari<input type="date" id="lgD1" value="${d.toISOString().slice(0,10)}"></label><label>Sampai<input type="date" id="lgD2" value="${today()}"></label>
+      <label>Data<select id="lgT"><option value="">Semua</option>${Object.entries(LOG_TB).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label>Aksi<select id="lgA"><option value="">Semua</option><option value="INSERT">Tambah</option><option value="UPDATE">Ubah</option><option value="DELETE">Hapus</option></select></label>
+      <label class="grow">Cari<input id="lgQ" type="search" placeholder="Kode item, no. bukti, atau email"></label><button class="btn" id="lgR">Muat</button><button class="btn" id="lgX">Export Excel</button></div>
+    <p class="note" id="lgN"></p><div class="tblwrap" style="max-height:70vh"><table class="tbl"><thead><tr><th>Waktu</th><th>User</th><th>Data</th><th>Aksi</th><th>Kode</th><th>Rincian</th></tr></thead><tbody id="lgB"></tbody></table></div>`;
+    ['lgD1','lgD2','lgT','lgA'].forEach(id=>$('#'+id).addEventListener('change',()=>this.load()));$('#lgQ').addEventListener('input',()=>this.render());
+    $('#lgR').onclick=()=>this.load();$('#lgX').onclick=()=>this.exp();this.load();
+  },
+  async load(){
+    const d1=$('#lgD1').value,d2=$('#lgD2').value,t=$('#lgT').value,a=$('#lgA').value;$('#lgN').textContent='Memuat…';
+    if(sb){let q=sb.from('audit_log').select('*').order('waktu',{ascending:false}).limit(2000);
+      if(d1)q=q.gte('waktu',d1+'T00:00:00+07:00');if(d2)q=q.lte('waktu',d2+'T23:59:59+07:00');if(t)q=q.eq('tabel',t);if(a)q=q.eq('aksi',a);
+      const {data,error}=await q;if(error){$('#lgN').textContent=errMsg(error);this.data=[];this.render();return}this.data=data}
+    else{let a2=[];try{a2=JSON.parse(localStorage.getItem('gudang-v2-log')||'[]')}catch(e){}const lo=d1?new Date(d1+'T00:00:00').getTime():0,hi=d2?new Date(d2+'T23:59:59').getTime():Infinity;
+      this.data=a2.filter(l=>{const w=new Date(l.waktu).getTime();return w>=lo&&w<=hi&&(!t||l.tabel===t)&&(!a||l.aksi===a)})}
+    this.render();
+  },
+  rows(){const q=($('#lgQ').value||'').trim().toLowerCase();return this.data.filter(l=>!q||[l.kode,l.user_email,(l.data_baru||{}).no_bukti,(l.data_lama||{}).no_bukti,(l.data_baru||{}).nama,(l.data_lama||{}).nama].some(v=>String(v||'').toLowerCase().includes(q)))},
+  render(){
+    if(!$('#lgB'))return;const r=this.rows();
+    $('#lgN').textContent=r.length+' catatan'+(this.data.length>=2000?' (maksimal 2000 terbaru — persempit tanggal)':'');
+    $('#lgB').innerHTML=r.slice(0,1000).map(l=>`<tr><td style="white-space:nowrap">${esc(new Date(l.waktu).toLocaleString('id-ID'))}</td><td>${esc(l.user_email)}</td><td>${esc(LOG_TB[l.tabel]||l.tabel)}</td><td><span class="tag ${l.aksi==='DELETE'?'atk':l.aksi==='UPDATE'?'bp':'sp'}">${LOG_AK[l.aksi]||esc(l.aksi)}</span></td><td><b>${esc(l.kode||'')}</b></td><td class="diff">${logDesc(l)}</td></tr>`).join('')||'<tr><td colspan="6" class="mute" style="padding:14px">Tidak ada catatan di rentang ini.</td></tr>';
+  },
+  exp(){const r=this.rows();writeX('log-perubahan-'+today()+'.xlsx',[['Waktu','User','Data','Aksi','Kode','Rincian','Data lama (JSON)','Data baru (JSON)']].concat(r.map(l=>[new Date(l.waktu).toLocaleString('id-ID'),l.user_email,LOG_TB[l.tabel]||l.tabel,LOG_AK[l.aksi]||l.aksi,l.kode||'',logDesc(l).replace(/<br>/g,' | ').replace(/<[^>]+>/g,''),l.data_lama?JSON.stringify(l.data_lama):'',l.data_baru?JSON.stringify(l.data_baru):''])),null,[18,26,14,8,12,60,40,40])}
+};
+
+/* ================= ROLE UI ================= */
+function applyRole(){
+  ['admin','input'].forEach(r=>document.body.classList.toggle('r-'+r,ROLE===r));
+  document.querySelectorAll('[data-roles]').forEach(el=>{el.hidden=!el.dataset.roles.split(' ').includes(ROLE)});
+  const rs=$('#roleSel');if(rs)rs.value=ROLE;
+  $('#who').textContent=(ME&&ME.email?ME.email+' · ':'')+ROLE_NAME[ROLE];
+  if(!allowed(route))location.hash='peta';else go();
+}
+async function loadPeriods(){const {data,error}=await sb.from('periode_tutup').select('*');if(!error)periods=data||[]}
+async function loadSettings(){const {data,error}=await sb.from('pengaturan').select('*');if(!error&&data){SETTINGS={};data.forEach(r=>SETTINGS[r.kunci]=r.nilai)}}
+
 /* ================= BOOT ================= */
 function statusOk(){if(sb)setStatus('Tersambung · '+items.length+' item',true);else setStatus('Mode lokal (browser ini saja)')}
 let listsVer=-1;
@@ -1233,32 +1438,42 @@ function refreshLists(){
 }
 let dataT=0;
 function onData(){ver++;clearTimeout(dataT);dataT=setTimeout(()=>{buildLedger();refreshLists();refreshLabels();refreshRoute()},60)}
-loadLocal();setMode('orbit',true);go();onData();
+loadLocal();loadLocalExtra();
+try{const r=localStorage.getItem('gudang-role');if(r&&ROLE_NAME[r])ROLE=r}catch(e){}
+setMode('orbit',true);applyRole();onData();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{refreshLabels(true);bigLabels.forEach(s=>{s.material.map.image=labelCanvas(s.userData.z,0,ZONES[s.userData.z].color,true);s.material.map.needsUpdate=true})});
+$('#roleSel').addEventListener('change',e=>{ROLE=e.target.value;try{localStorage.setItem('gudang-role',ROLE)}catch(er){}applyRole();onData()});
 
 async function loadTable(t){let all=[],from=0;while(true){const {data,error}=await sb.from(t).select('*').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}setTable(t,all)}
-async function loadAll(){await Promise.all(Object.keys(TB).map(loadTable));statusOk();onData()}
+async function loadAll(){await Promise.all(Object.keys(TB).map(loadTable).concat([loadPeriods(),loadSettings()]));statusOk();onData()}
 let channel=null;
 function subscribe(){
   if(channel)return;channel=sb.channel('gudang-live');
   Object.keys(TB).forEach(t=>channel.on('postgres_changes',{event:'*',schema:'public',table:t},p=>{
     if(p.eventType==='DELETE')setTable(t,TB[t]().filter(x=>x.id!==p.old.id));else merge(t,[p.new]);statusOk();onData()}));
+  channel.on('postgres_changes',{event:'*',schema:'public',table:'periode_tutup'},()=>{loadPeriods().then(onData)});
   channel.subscribe();
 }
 async function afterLogin(session){
-  $('#login').classList.remove('on');$('#logout').style.display='';$('#logout').title=session.user.email||'';
-  setStatus('Memuat…');try{await loadAll();subscribe()}catch(e){setStatus('Gagal memuat data');toast(errMsg(e))}
+  $('#login').classList.remove('on');$('#logout').style.display='';
+  setStatus('Memuat…');ME={email:session.user.email};
+  const {data:prof,error:pe}=await sb.from('profiles').select('role').eq('id',session.user.id).maybeSingle();
+  if(pe){setStatus('Database belum diupdate');$('#who').textContent=ME.email;toast('Jalankan update-v3.sql di Supabase dulu. ('+errMsg(pe)+')');return}
+  if(!prof||!ROLE_NAME[prof.role]){setStatus('Belum punya akses');$('#who').textContent=ME.email;$('#vPeta').hidden=true;$('#vPage').hidden=false;
+    $('#page').innerHTML=`<h2>Akun belum diberi akses</h2><p class="lead">Akun <b>${esc(ME.email)}</b> sudah login, tapi belum punya role. Minta Administrator menjalankan di Supabase SQL Editor:<br><code>update public.profiles set role = 'input' where email = '${esc(ME.email)}';</code></p>`;return}
+  ROLE=prof.role;applyRole();
+  try{await loadAll();subscribe()}catch(e){setStatus('Gagal memuat data');toast(errMsg(e))}
 }
 (async()=>{
-  if(!CFG.supabaseUrl||!CFG.supabaseAnonKey||!window.supabase){statusOk();return}
+  if(!CFG.supabaseUrl||!CFG.supabaseAnonKey||!window.supabase){statusOk();$('#roleSel').hidden=false;$('#who').textContent='';return}
   sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey);
-  items=[];trx=[];sos=[];onData();
+  items=[];trx=[];sos=[];periods=[];ROLE='input';applyRole();onData();$('#who').textContent='';
   const {data:{session}}=await sb.auth.getSession();
   if(session)afterLogin(session);else{setStatus('Belum masuk');$('#login').classList.add('on');setTimeout(()=>$('#lEmail').focus(),50)}
   $('#lForm').addEventListener('submit',async e=>{e.preventDefault();$('#lErr').textContent='';$('#lBtn').disabled=true;
     const {data,error}=await sb.auth.signInWithPassword({email:$('#lEmail').value.trim(),password:$('#lPass').value});
     $('#lBtn').disabled=false;if(error){$('#lErr').textContent='Email atau password salah.';return}afterLogin(data.session)});
-  $('#logout').onclick=async()=>{await sb.auth.signOut();if(channel){sb.removeChannel(channel);channel=null}items=[];trx=[];sos=[];onData();$('#logout').style.display='none';setStatus('Belum masuk');$('#login').classList.add('on')};
+  $('#logout').onclick=async()=>{await sb.auth.signOut();if(channel){sb.removeChannel(channel);channel=null}items=[];trx=[];sos=[];periods=[];ME=null;ROLE='input';applyRole();onData();$('#logout').style.display='none';$('#who').textContent='';setStatus('Belum masuk');$('#login').classList.add('on')};
 })();
 }
 </script>
