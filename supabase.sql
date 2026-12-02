@@ -1,4 +1,4 @@
--- Jalankan sekali di Supabase: SQL Editor > New query > paste > Run
+-- SETUP AWAL (project baru): jalankan file ini, lalu jalankan update-v2.sql
 
 create table if not exists public.items (
   id          uuid primary key default gen_random_uuid(),
@@ -31,4 +31,4 @@ create policy "login boleh ubah"   on public.items for update to authenticated u
 create policy "login boleh hapus"  on public.items for delete to authenticated using (true);
 
 -- Supaya perubahan langsung muncul di layar user lain (realtime)
-alter publication supabase_realtime add table public.items;
+do $$ begin alter publication supabase_realtime add table public.items; exception when duplicate_object then null; end $$;
