@@ -7,6 +7,8 @@ alter table public.items add column if not exists saldo_awal_price numeric defau
 alter table public.items add column if not exists jurnal_awal      text;
 alter table public.items add column if not exists satuan           text default 'PCS';
 alter table public.items add column if not exists kode_lama        text;
+alter table public.items add column if not exists gudang           text default 'Utama';
+alter table public.items add column if not exists lokasi_lain      text;
 alter table public.items alter column lokasi drop not null;
 update public.items set kategori = 'Sparepart' where kategori is null or kategori not in ('Sparepart','ATK');
 
