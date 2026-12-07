@@ -1307,14 +1307,19 @@ PAGES.so={
   preview(){
     buildLedger();const d=$('#soD').value||today();const P=this.pending;let unk=0,dif=0;
     P.rows.forEach(r=>{r.known=!!BYKODE[r.kode];if(!r.known)unk++;const s=stockAt(r.kode,d);r.book=s.q;r.avg=s.avg;if(Math.abs(r.qty-r.book)>1e-9)dif++});
+    const inF=new Set(P.rows.map(r=>r.kode));P.miss=Object.keys(allKodes()).filter(k=>!inF.has(k)).map(k=>{const s=stockAt(k,d);return{kode:k,q:s.q,v:s.q*s.avg}}).filter(x=>Math.abs(x.q)>1e-9);
+    const mq=P.miss.reduce((s,x)=>s+x.q,0),mv=P.miss.reduce((s,x)=>s+x.v,0);
     const sv=P.rows.reduce((s,r)=>s+(r.qty-r.book)*r.avg,0),multi=P.rows.filter(r=>r.locs&&r.locs.size>1).length,ldif=P.rows.filter(r=>r.known&&soLocDiff(r)).length;
     $('#soPrev').innerHTML=`<p><b>${esc(P.file)}</b> · ${P.rows.length} item · ${dif} item ada selisih · nilai selisih <b class="${ncls(sv)}">Rp ${fmt(sv,0)}</b>${unk?` · <span class="neg">${unk} kode tidak ada di master</span>`:''}</p>
     ${this.hasLok?`<p class="note" style="margin:-4px 0 8px">Baris dengan item sama di lokasi berbeda dijumlahkan jadi satu item (${multi} item ada di lebih dari satu lokasi). ${ldif} item lokasinya beda dari master.</p>
       <label style="display:flex;gap:8px;align-items:center;margin:0 0 10px;font-size:14px"><input type="checkbox" id="soLok" ${this.updLok!==false?'checked':''} style="width:18px;height:18px"> Perbarui lokasi di Master sesuai hasil SO <span class="note">(lokasi dengan qty terbanyak jadi lokasi utama, sisanya jadi lokasi lain)</span></label>`:''}
+    ${P.miss.length?`<label style="display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;font-size:14px"><input type="checkbox" id="soFull" ${this.full?'checked':''} style="width:18px;height:18px;margin-top:2px"> <span><b>SO menyeluruh</b>: ${P.miss.length} item yang masih punya stok buku tidak ada di file ini (qty ${fmtQty(mq)}, nilai Rp ${fmt(mv,0)}). Centang kalau semua gudang sudah dihitung, supaya item itu dianggap <b>qty SO = 0</b> dan saldo aktual sama dengan hasil opname. <a href="#" id="soMissX">Download daftarnya</a></span></label>`:''}
     <div class="tblwrap" style="max-height:50vh"><table class="tbl"><thead><tr><th>Kode Item</th><th>Nama Barang</th><th class="n">Qty buku ${fdate(d)}</th><th class="n">Qty SO</th><th class="n">Selisih</th><th class="n">Nilai selisih</th>${this.hasLok?'<th>Lokasi SO</th>':''}</tr></thead><tbody>
     ${P.rows.slice().sort((a,b)=>Math.abs((b.qty-b.book)*b.avg)-Math.abs((a.qty-a.book)*a.avg)).map(r=>`<tr><td><b>${esc(r.kode)}</b>${r.known?'':' <span class="tag" style="color:var(--danger)">baru</span>'}${r.res?`<div class="note">${esc(resTxt(r.res))}</div>`:''}</td><td>${esc(r.known?BYKODE[r.kode].nama:r.nama)}</td><td class="n">${fmtQty(r.book)}</td><td class="n">${fmtQty(r.qty)}</td><td class="n${ncls(r.qty-r.book)}">${fmtQty(r.qty-r.book)}</td><td class="n${ncls(r.qty-r.book)}">${fmt((r.qty-r.book)*r.avg,0)}</td>${this.hasLok?`<td>${soLocTxt(r)}</td>`:''}</tr>`).join('')}</tbody></table></div>
     <div class="row"><button class="btn" id="soCancel">Batal</button><button class="btn pri" id="soSave">Simpan hasil SO</button></div>`;
     const cb=$('#soLok');if(cb)cb.onchange=()=>{this.updLok=cb.checked};
+    const cf=$('#soFull');if(cf)cf.onchange=()=>{this.full=cf.checked};
+    const mx=$('#soMissX');if(mx)mx.onclick=e=>{e.preventDefault();writeX('item-tidak-ada-di-SO-'+d+'.xlsx',[['Kode Item','Nama Barang','Kategori','Gudang','Lokasi','Qty buku '+fdate(d),'Nilai buku']].concat(P.miss.sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).map(x=>{const m=BYKODE[x.kode]||{};return[x.kode,nameOf(x.kode),normKat(m.kategori),gdOf(m),m.lokasi||'',x.q,Math.round(x.v)]})),null,[12,36,13,13,9,12,16])};
   },
   async save(){
     const P=this.pending;if(!P)return;const d=$('#soD').value;if(!d){toast('Tanggal SO wajib diisi.');return}
@@ -1328,7 +1333,10 @@ PAGES.so={
       const locOf=r=>{const a=[...r.locs.values()].sort((x,y)=>y.q-x.q);if(!a.length)return null;return{lokasi:a[0].lok,gudang:a[0].gd,lokasi_lain:a.slice(1).map(x=>x.gd+'/'+x.lok+(x.q?' ('+fmtQty(x.q)+')':'')).join('; ')||null}};
       const baru=P.rows.filter(r=>!BYKODE[r.kode]).map(r=>({...(updLok&&locOf(r)||{}),kode:r.kode,nama:r.nama||r.kode,kategori:r.kat||'Sparepart',satuan:'PCS',saldo_awal_qty:0,saldo_awal_price:0,updated_at:new Date().toISOString()}));if(baru.length)await dbInsert('items',baru);
       const ks=new Set(P.rows.map(r=>r.kode)),old=exist.filter(s=>ks.has(s.kode)).map(s=>s.id);if(old.length)await dbDelete('stock_opname',old);
-      await dbInsert('stock_opname',P.rows.map(r=>({batch,tanggal:d,kode:r.kode,nama:BYKODE[r.kode]?BYKODE[r.kode].nama:r.nama,qty:r.qty})));
+      const full=$('#soFull')&&$('#soFull').checked;this.full=full;
+      const zero=full?(P.miss||[]).map(x=>({batch,tanggal:d,kode:x.kode,nama:nameOf(x.kode),qty:0})):[];
+      if(zero.length){const zk=new Set(zero.map(z=>z.kode)),old2=exist.filter(s=>zk.has(s.kode)).map(s=>s.id);if(old2.length)await dbDelete('stock_opname',old2)}
+      await dbInsert('stock_opname',P.rows.map(r=>({batch,tanggal:d,kode:r.kode,nama:BYKODE[r.kode]?BYKODE[r.kode].nama:r.nama,qty:r.qty})).concat(zero));
       if(updLok){const F=['kode','nama','kategori','satuan','gudang','lokasi','lokasi_lain','saldo_awal_qty','saldo_awal_price','jurnal_awal','akun','updated_at'];
         const up=P.rows.filter(r=>BYKODE[r.kode]&&soLocDiff(r)).map(r=>{const ex=BYKODE[r.kode],o={...ex,...locOf(r),updated_at:new Date().toISOString()},full={};F.forEach(k=>full[k]=o[k]!==undefined?o[k]:null);if(!full.satuan)full.satuan='PCS';return full});
         if(up.length){await upsertItems(up);toast('Lokasi '+up.length+' item diperbarui sesuai SO')}}
